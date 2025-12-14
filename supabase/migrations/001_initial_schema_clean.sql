@@ -153,12 +153,13 @@ END $$;
 CREATE TABLE IF NOT EXISTS app_8506c_likes (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   mix_id UUID REFERENCES app_8506c_mixes(id) ON DELETE CASCADE NOT NULL,
-  ip_hash TEXT NOT NULL,
+  user_id TEXT,
+  ip_hash TEXT,
   created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
-  UNIQUE(mix_id, ip_hash)
+  CONSTRAINT user_id_or_ip_hash_required CHECK (user_id IS NOT NULL OR ip_hash IS NOT NULL)
 );
 
-DO $$ 
+DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'idx_app_8506c_likes_mix_id') THEN
     CREATE INDEX idx_app_8506c_likes_mix_id ON app_8506c_likes(mix_id);
@@ -168,6 +169,16 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'idx_app_8506c_likes_ip_hash') THEN
     CREATE INDEX idx_app_8506c_likes_ip_hash ON app_8506c_likes(ip_hash);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'app_8506c_likes_user_mix_unique') THEN
+    CREATE UNIQUE INDEX app_8506c_likes_user_mix_unique
+    ON app_8506c_likes(mix_id, user_id)
+    WHERE user_id IS NOT NULL;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'app_8506c_likes_ip_mix_unique') THEN
+    CREATE UNIQUE INDEX app_8506c_likes_ip_mix_unique
+    ON app_8506c_likes(mix_id, ip_hash)
+    WHERE user_id IS NULL;
   END IF;
 END $$;
 
@@ -223,6 +234,18 @@ RETURNS void AS $$
 BEGIN
   UPDATE app_8506c_mixes
   SET like_count = GREATEST(0, like_count - 1)
+  WHERE id = mix_uuid;
+END;
+$$ LANGUAGE plpgsql;
+
+-- ============================================================================
+-- 11. FUNCTION: Increment like count
+-- ============================================================================
+CREATE OR REPLACE FUNCTION app_8506c_increment_like_count(mix_uuid UUID)
+RETURNS void AS $$
+BEGIN
+  UPDATE app_8506c_mixes
+  SET like_count = COALESCE(like_count, 0) + 1
   WHERE id = mix_uuid;
 END;
 $$ LANGUAGE plpgsql;

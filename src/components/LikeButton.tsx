@@ -3,6 +3,7 @@ import { Heart } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import type { LikeResponse, UnlikeResponse } from '@/lib/types';
 
 function getOrCreateDeviceId() {
   const key = 'device_id';
@@ -53,29 +54,38 @@ export function LikeButton({
     }
 
     try {
-      const fn = wasLiked ? 'app_8506c_unlike_mix' : 'app_8506c_like_mix';
-      const { data, error } = await supabase.functions.invoke(fn, {
-        body: { mix_id: mixId },
-        headers: { 'x-device-id': deviceId },
-      });
+    const fn = wasLiked ? 'app_8506c_unlike_mix' : 'app_8506c_like_mix';
+    const { data, error } = await supabase.functions.invoke(fn, {
+      body: { mix_id: mixId },
+      headers: { 'x-device-id': deviceId },
+    });
 
       if (error) throw error;
 
+      const response = data as LikeResponse | UnlikeResponse | undefined;
       const serverCount =
-        typeof (data as any)?.like_count === 'number'
-          ? (data as any).like_count
-          : nextCount;
+        typeof response?.like_count === 'number' ? response.like_count : nextCount;
 
-      // unlike может вернуть not_liked
-      if ((data as any)?.not_liked) {
+      // Handle already liked case
+      if (response && 'already_liked' in response && response.already_liked) {
+        toast.info('Вы уже лайкали этот микс');
+        setIsLiked(true);
+        setLikeCount(serverCount);
+        onLikeChange?.(serverCount, true);
+        return;
+      }
+
+      // Unlike может вернуть not_liked
+      if (response && 'not_liked' in response && response.not_liked) {
         toast.info('Вы еще не лайкали этот микс');
         setIsLiked(wasLiked);
         setLikeCount(prev);
-      } else {
-        toast.success(wasLiked ? 'Лайк удален!' : 'Лайк добавлен!');
-        setLikeCount(serverCount);
-        onLikeChange?.(serverCount, !wasLiked);
+        return;
       }
+
+      toast.success(wasLiked ? 'Лайк удален!' : 'Лайк добавлен!');
+      setLikeCount(serverCount);
+      onLikeChange?.(serverCount, !wasLiked);
     } catch (e) {
       setIsLiked(wasLiked);
       setLikeCount(prev);
