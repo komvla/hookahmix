@@ -182,13 +182,30 @@ Deno.serve(async (req: Request) => {
           result: 'Already liked',
           mix_id,
         }));
+
+        // Fetch the current like count to keep the client in sync
+        const { data: mixData, error: mixError } = await supabase
+          .from('app_8506c_mixes')
+          .select('like_count')
+          .eq('id', mix_id)
+          .single();
+
+        if (mixError) {
+          console.error(JSON.stringify({
+            requestId,
+            error: 'Failed to fetch mix after duplicate like',
+            dbError: mixError,
+          }));
+        }
+
         return new Response(
-          JSON.stringify({ 
-            success: true, 
+          JSON.stringify({
+            success: true,
             already_liked: true,
+            like_count: mixData?.like_count,
             message: 'You have already liked this mix'
           }),
-          { 
+          {
             status: 200,
             headers: {
               'Content-Type': 'application/json',
@@ -217,22 +234,56 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    // Increment the like counter for the mix
+    const { error: incrementError } = await supabase.rpc('app_8506c_increment_like_count', {
+      mix_uuid: mix_id,
+    });
+
+    if (incrementError) {
+      console.error(JSON.stringify({
+        requestId,
+        error: 'Failed to increment like count',
+        dbError: incrementError,
+        mix_id,
+      }));
+      throw incrementError;
+    }
+
+    // Fetch updated like count
+    const { data: mixData, error: mixError } = await supabase
+      .from('app_8506c_mixes')
+      .select('like_count')
+      .eq('id', mix_id)
+      .single();
+
+    if (mixError) {
+      console.error(JSON.stringify({
+        requestId,
+        error: 'Failed to fetch mix after like',
+        dbError: mixError,
+        mix_id,
+      }));
+      throw mixError;
+    }
+
     const duration = Date.now() - startTime;
     console.log(JSON.stringify({
       requestId,
       result: 'Success',
       mix_id,
+      like_count: mixData.like_count,
       duration_ms: duration,
     }));
 
     return new Response(
-      JSON.stringify({ 
-        success: true, 
+      JSON.stringify({
+        success: true,
         already_liked: false,
         like_id: data.id,
+        like_count: mixData.like_count,
         message: 'Like added successfully'
       }),
-      { 
+      {
         status: 201,
         headers: {
           'Content-Type': 'application/json',
